@@ -12,6 +12,8 @@ export type ChartType =
   | "composedLine"
   | "treemap";
 
+export type TextElement = "title" | "subtitle" | "legend" | "xAxis" | "yAxis";
+
 export interface DataPoint {
   id: string;
   name: string;
@@ -45,6 +47,8 @@ export interface ChartConfig {
   titleColor: string;
   subtitleColor: string;
   legendColor: string;
+  xAxisColor: string;
+  yAxisColor: string;
   xAxisTickCount: number;
   yAxisTickCount: number;
   // Grid customization
@@ -56,6 +60,11 @@ export interface ChartConfig {
   gridVertical: boolean;
   // Typography
   fontFamily: string;
+  titleFontFamily: string;
+  subtitleFontFamily: string;
+  legendFontFamily: string;
+  xAxisFontFamily: string;
+  yAxisFontFamily: string;
   titleFontSize: number;
   titleFontWeight: number;
   subtitleFontSize: number;
@@ -133,6 +142,8 @@ export function getDefaultConfig(): ChartConfig {
     titleColor: "#0a0a0a",
     subtitleColor: "#a3a3a3",
     legendColor: "#737373",
+    xAxisColor: "#a3a3a3",
+    yAxisColor: "#a3a3a3",
     xAxisTickCount: 0,
     yAxisTickCount: 5,
     // Grid customization
@@ -144,6 +155,11 @@ export function getDefaultConfig(): ChartConfig {
     gridVertical: false,
     // Typography
     fontFamily: "Inter",
+    titleFontFamily: "Inter",
+    subtitleFontFamily: "Inter",
+    legendFontFamily: "Inter",
+    xAxisFontFamily: "Inter",
+    yAxisFontFamily: "Inter",
     titleFontSize: 18,
     titleFontWeight: 600,
     subtitleFontSize: 13,

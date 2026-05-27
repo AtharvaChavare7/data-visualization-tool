@@ -5,7 +5,7 @@ import { CustomizePanel } from "./components/customize-panel";
 import { TypographyPanel } from "./components/typography-panel";
 import { ChartPreview, ChartPreviewHandle } from "./components/chart-preview";
 import { ExportBar } from "./components/export-bar";
-import { ChartConfig, ChartType, getDefaultConfig } from "./components/chart-types";
+import { ChartConfig, ChartType, TextElement, getDefaultConfig } from "./components/chart-types";
 import { ThemeProvider, useTheme } from "./components/theme-context";
 import { ThemeToggle } from "./components/theme-toggle";
 import { InfiniteCanvas } from "./components/infinite-canvas";
@@ -50,11 +50,15 @@ function AppInner() {
   const chartRef = useRef<ChartPreviewHandle>(null);
   const [chartSelected, setChartSelected] = useState(false);
   const [chartHovered, setChartHovered] = useState(false);
+  const [selectedTextElement, setSelectedTextElement] = useState<TextElement | null>(null);
 
   // Deselect on Escape key
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setChartSelected(false);
+      if (e.key === "Escape") {
+        setChartSelected(false);
+        setSelectedTextElement(null);
+      }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
@@ -115,6 +119,7 @@ function AppInner() {
       if (e.button !== 0) return; // Only left click
       e.stopPropagation(); // Prevent canvas panning
       setChartSelected(true);
+      setSelectedTextElement(null);
       isDraggingChart.current = true;
       chartDragStart.current = { x: e.clientX, y: e.clientY };
       chartDragOrigin.current = { ...(chartOffset || { x: 0, y: 0 }) };
@@ -320,6 +325,7 @@ function AppInner() {
                 {tabs.map((tab) => {
                   const Icon = tab.icon;
                   const isActive = activeTab === tab.id;
+                  const showHint = tab.id === "typography" && selectedTextElement !== null && !isActive;
                   return (
                     <button
                       key={tab.id}
@@ -327,7 +333,7 @@ function AppInner() {
                         setActiveTab(tab.id);
                         soundTabSwitch();
                       }}
-                      className="flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-lg transition-all cursor-pointer sb-hover"
+                      className="relative flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-lg transition-all cursor-pointer sb-hover"
                       style={{
                         fontSize: 12,
                         backgroundColor: isActive
@@ -340,6 +346,19 @@ function AppInner() {
                     >
                       <Icon size={14} strokeWidth={isActive ? 2 : 1.5} />
                       {tab.label}
+                      {showHint && (
+                        <span
+                          className="absolute"
+                          style={{
+                            top: 6,
+                            right: 8,
+                            width: 6,
+                            height: 6,
+                            borderRadius: "50%",
+                            backgroundColor: "#3b82f6",
+                          }}
+                        />
+                      )}
                     </button>
                   );
                 })}
@@ -379,7 +398,13 @@ function AppInner() {
                   <CustomizePanel config={config} onChange={updateConfig} sidebarLight={sidebarLight} />
                 )}
                 {activeTab === "typography" && (
-                  <TypographyPanel config={config} onChange={updateConfig} sidebarLight={sidebarLight} />
+                  <TypographyPanel
+                    config={config}
+                    onChange={updateConfig}
+                    sidebarLight={sidebarLight}
+                    selectedTextElement={selectedTextElement}
+                    onClearSelection={() => setSelectedTextElement(null)}
+                  />
                 )}
               </div>
             </>
@@ -427,6 +452,7 @@ function AppInner() {
           if (!target.closest("[data-chart-frame]") && !target.closest("aside")) {
             if (chartSelected) soundFrameDeselect();
             setChartSelected(false);
+            setSelectedTextElement(null);
           }
         }}
       >
@@ -454,7 +480,13 @@ function AppInner() {
                   border: isDark ? "1px solid rgba(255,255,255,0.08)" : "1px solid rgba(0,0,0,0.06)",
                 }}
               >
-                <ChartPreview ref={chartRef} config={config} onConfigChange={updateConfig} />
+                <ChartPreview
+                  ref={chartRef}
+                  config={config}
+                  onConfigChange={updateConfig}
+                  selectedTextElement={selectedTextElement}
+                  onSelectText={setSelectedTextElement}
+                />
               </div>
 
               {/* Figma-style Selection Frame */}

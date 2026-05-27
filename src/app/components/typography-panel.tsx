@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import { ChartConfig } from "./chart-types";
+import { ChartConfig, TextElement } from "./chart-types";
 import { getSidebarColors } from "./sidebar-theme";
-import { ChevronDown, Check, Monitor, Globe, AlertCircle, Loader2 } from "lucide-react";
+import { ChevronDown, Check, Monitor, Globe, AlertCircle, Loader2, Type, X } from "lucide-react";
 
 // Extend window type for Local Font Access API
 declare global {
@@ -20,6 +20,8 @@ interface Props {
   config: ChartConfig;
   onChange: (config: Partial<ChartConfig>) => void;
   sidebarLight?: boolean;
+  selectedTextElement: TextElement | null;
+  onClearSelection: () => void;
 }
 
 const FONT_OPTIONS = [
@@ -64,14 +66,18 @@ const WEIGHT_OPTIONS = [
   { value: 900, label: "Black" },
 ];
 
-type TextElement = "title" | "subtitle" | "legend" | "xAxis" | "yAxis";
+const ELEMENT_LABEL: Record<TextElement, string> = {
+  title: "Title",
+  subtitle: "Subtitle",
+  legend: "Legend",
+  xAxis: "X-Axis",
+  yAxis: "Y-Axis",
+};
 
-const TEXT_ELEMENTS: { id: TextElement; label: string; description: string }[] = [
-  { id: "title", label: "Title", description: "Chart title" },
-  { id: "subtitle", label: "Subtitle", description: "Chart subtitle" },
-  { id: "legend", label: "Legend", description: "Legend labels" },
-  { id: "xAxis", label: "X-Axis", description: "X-axis labels" },
-  { id: "yAxis", label: "Y-Axis", description: "Y-axis labels" },
+const PRESET_COLORS = [
+  "#0a0a0a", "#404040", "#737373", "#a3a3a3", "#d4d4d4",
+  "#ef4444", "#f97316", "#eab308", "#22c55e", "#06b6d4",
+  "#3b82f6", "#6366f1", "#8b5cf6", "#ec4899", "#f43f5e",
 ];
 
 // Load Google Font dynamically
@@ -87,6 +93,26 @@ function loadGoogleFont(fontName: string | undefined) {
   document.head.appendChild(link);
 }
 
+function getElementFontFamily(config: ChartConfig, element: TextElement): string {
+  switch (element) {
+    case "title": return config.titleFontFamily ?? config.fontFamily ?? "Inter";
+    case "subtitle": return config.subtitleFontFamily ?? config.fontFamily ?? "Inter";
+    case "legend": return config.legendFontFamily ?? config.fontFamily ?? "Inter";
+    case "xAxis": return config.xAxisFontFamily ?? config.fontFamily ?? "Inter";
+    case "yAxis": return config.yAxisFontFamily ?? config.fontFamily ?? "Inter";
+  }
+}
+
+function setElementFontFamily(element: TextElement, value: string): Partial<ChartConfig> {
+  switch (element) {
+    case "title": return { titleFontFamily: value };
+    case "subtitle": return { subtitleFontFamily: value };
+    case "legend": return { legendFontFamily: value };
+    case "xAxis": return { xAxisFontFamily: value };
+    case "yAxis": return { yAxisFontFamily: value };
+  }
+}
+
 function getElementFontSize(config: ChartConfig, element: TextElement): number {
   switch (element) {
     case "title": return config.titleFontSize ?? 16;
@@ -94,16 +120,6 @@ function getElementFontSize(config: ChartConfig, element: TextElement): number {
     case "legend": return config.legendFontSize ?? 12;
     case "xAxis": return config.xAxisFontSize ?? 11;
     case "yAxis": return config.yAxisFontSize ?? 11;
-  }
-}
-
-function getElementFontWeight(config: ChartConfig, element: TextElement): number {
-  switch (element) {
-    case "title": return config.titleFontWeight ?? 500;
-    case "subtitle": return config.subtitleFontWeight ?? 400;
-    case "legend": return config.legendFontWeight ?? 400;
-    case "xAxis": return config.xAxisFontWeight ?? 400;
-    case "yAxis": return config.yAxisFontWeight ?? 400;
   }
 }
 
@@ -117,6 +133,16 @@ function setElementFontSize(element: TextElement, value: number): Partial<ChartC
   }
 }
 
+function getElementFontWeight(config: ChartConfig, element: TextElement): number {
+  switch (element) {
+    case "title": return config.titleFontWeight ?? 500;
+    case "subtitle": return config.subtitleFontWeight ?? 400;
+    case "legend": return config.legendFontWeight ?? 400;
+    case "xAxis": return config.xAxisFontWeight ?? 400;
+    case "yAxis": return config.yAxisFontWeight ?? 400;
+  }
+}
+
 function setElementFontWeight(element: TextElement, value: number): Partial<ChartConfig> {
   switch (element) {
     case "title": return { titleFontWeight: value };
@@ -127,13 +153,32 @@ function setElementFontWeight(element: TextElement, value: number): Partial<Char
   }
 }
 
+function getElementColor(config: ChartConfig, element: TextElement): string {
+  switch (element) {
+    case "title": return config.titleColor ?? "#0a0a0a";
+    case "subtitle": return config.subtitleColor ?? "#a3a3a3";
+    case "legend": return config.legendColor ?? "#737373";
+    case "xAxis": return config.xAxisColor ?? "#a3a3a3";
+    case "yAxis": return config.yAxisColor ?? "#a3a3a3";
+  }
+}
+
+function setElementColor(element: TextElement, value: string): Partial<ChartConfig> {
+  switch (element) {
+    case "title": return { titleColor: value };
+    case "subtitle": return { subtitleColor: value };
+    case "legend": return { legendColor: value };
+    case "xAxis": return { xAxisColor: value };
+    case "yAxis": return { yAxisColor: value };
+  }
+}
+
 type FontTab = "google" | "local";
 
 type LocalFontState = "idle" | "loading" | "loaded" | "denied" | "unsupported";
 
-export function TypographyPanel({ config, onChange, sidebarLight = false }: Props) {
+export function TypographyPanel({ config, onChange, sidebarLight = false, selectedTextElement, onClearSelection }: Props) {
   const c = getSidebarColors(sidebarLight);
-  const [selectedElement, setSelectedElement] = useState<TextElement | null>(null);
   const [fontDropdownOpen, setFontDropdownOpen] = useState(false);
   const [weightDropdownOpen, setWeightDropdownOpen] = useState(false);
   const [fontSearch, setFontSearch] = useState("");
@@ -145,10 +190,11 @@ export function TypographyPanel({ config, onChange, sidebarLight = false }: Prop
   const fontDropdownRef = useRef<HTMLDivElement>(null);
   const weightDropdownRef = useRef<HTMLDivElement>(null);
 
-  // Load current font on mount
+  // Load font for the currently selected element so the preview reflects it
+  const currentFontFamily = selectedTextElement ? getElementFontFamily(config, selectedTextElement) : null;
   useEffect(() => {
-    loadGoogleFont(config.fontFamily);
-  }, [config.fontFamily]);
+    if (currentFontFamily) loadGoogleFont(currentFontFamily);
+  }, [currentFontFamily]);
 
   // Close dropdowns on outside click
   useEffect(() => {
@@ -165,23 +211,30 @@ export function TypographyPanel({ config, onChange, sidebarLight = false }: Prop
     return () => document.removeEventListener("mousedown", handle);
   }, []);
 
+  // Close dropdowns when the selected element changes
+  useEffect(() => {
+    setFontDropdownOpen(false);
+    setWeightDropdownOpen(false);
+    setFontSearch("");
+  }, [selectedTextElement]);
+
   const handleFontSelect = useCallback((fontName: string, isLocal = false) => {
+    if (!selectedTextElement) return;
     if (isLocal) {
       localFontFamilies.add(fontName);
     } else {
       loadGoogleFont(fontName);
     }
-    onChange({ fontFamily: fontName });
+    onChange(setElementFontFamily(selectedTextElement, fontName));
     setFontDropdownOpen(false);
     setFontSearch("");
-  }, [onChange]);
+  }, [onChange, selectedTextElement]);
 
   const handleLoadLocalFonts = useCallback(async () => {
     if (!window.queryLocalFonts) return;
     setLocalFontState("loading");
     try {
       const fonts = await window.queryLocalFonts();
-      // Deduplicate by family name
       const families = Array.from(new Set(fonts.map(f => f.family))).sort((a, b) =>
         a.localeCompare(b)
       );
@@ -205,7 +258,6 @@ export function TypographyPanel({ config, onChange, sidebarLight = false }: Prop
     ? localFonts.filter(f => f.toLowerCase().includes(fontSearch.toLowerCase()))
     : localFonts;
 
-  // Group fonts by category
   const sansSerif = filteredFonts.filter(f => f.category === "sans-serif");
   const serif = filteredFonts.filter(f => f.category === "serif");
   const mono = filteredFonts.filter(f => f.category === "monospace");
@@ -224,12 +276,68 @@ export function TypographyPanel({ config, onChange, sidebarLight = false }: Prop
     color: c.inputText,
   };
 
-  const isLocalFont = localFontFamilies.has(config.fontFamily ?? "");
+  // Empty state when nothing is selected
+  if (!selectedTextElement) {
+    return (
+      <div className="flex flex-col items-center justify-center text-center" style={{ padding: "48px 24px" }}>
+        <div
+          className="flex items-center justify-center rounded-full mb-4"
+          style={{
+            width: 56,
+            height: 56,
+            backgroundColor: c.accent,
+          }}
+        >
+          <Type size={22} style={{ color: c.textSubtle }} />
+        </div>
+        <span style={{ fontSize: 13, color: c.textMuted, fontWeight: 500 }}>No text selected</span>
+        <span style={{ fontSize: 11, color: c.textSubtle, marginTop: 6, lineHeight: 1.5 }}>
+          Click a text element on the chart<br />to edit its typography
+        </span>
+      </div>
+    );
+  }
+
+  const fontFamily = getElementFontFamily(config, selectedTextElement);
+  const fontSize = getElementFontSize(config, selectedTextElement);
+  const fontWeight = getElementFontWeight(config, selectedTextElement);
+  const color = getElementColor(config, selectedTextElement);
+  const weightLabel = WEIGHT_OPTIONS.find(w => w.value === fontWeight)?.label || String(fontWeight);
+  const isLocalFont = localFontFamilies.has(fontFamily);
 
   return (
-    <div className="flex flex-col gap-6">
-      {/* Global Font Family */}
-      <div className="flex flex-col gap-2.5">
+    <div className="flex flex-col gap-5">
+      {/* Selected element header */}
+      <div
+        className="flex items-center justify-between px-3 py-2.5 rounded-lg"
+        style={{ backgroundColor: c.accent, border: `1px solid ${c.divider}` }}
+      >
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div
+            className="flex items-center justify-center rounded-md shrink-0"
+            style={{ width: 22, height: 22, backgroundColor: "#3b82f6" }}
+          >
+            <Type size={12} style={{ color: "#ffffff" }} />
+          </div>
+          <div className="flex flex-col min-w-0">
+            <span style={{ fontSize: 12, color: c.textSubtle, lineHeight: 1.2 }}>Editing</span>
+            <span style={{ fontSize: 13, color: c.inputText, fontWeight: 500 }}>
+              {ELEMENT_LABEL[selectedTextElement]}
+            </span>
+          </div>
+        </div>
+        <button
+          onClick={onClearSelection}
+          className="p-1 rounded-md cursor-pointer transition-colors sb-hover"
+          style={{ color: c.textMuted }}
+          title="Deselect"
+        >
+          <X size={14} />
+        </button>
+      </div>
+
+      {/* Font family */}
+      <div className="flex flex-col gap-2">
         <div className="flex items-center justify-between">
           <span style={{ fontSize: 12, color: c.textMuted }}>Font family</span>
           {isLocalFont && (
@@ -248,10 +356,10 @@ export function TypographyPanel({ config, onChange, sidebarLight = false }: Prop
             className="w-full flex items-center justify-between px-3 py-2 rounded-lg transition-all cursor-pointer sb-hover"
             style={{
               ...inputStyle,
-              fontFamily: `"${config.fontFamily}", system-ui, sans-serif`,
+              fontFamily: `"${fontFamily}", system-ui, sans-serif`,
             }}
           >
-            <span className="truncate">{config.fontFamily}</span>
+            <span className="truncate">{fontFamily}</span>
             <ChevronDown size={14} style={{ color: c.textMuted, flexShrink: 0 }} />
           </button>
 
@@ -335,7 +443,7 @@ export function TypographyPanel({ config, onChange, sidebarLight = false }: Prop
                         {group.label}
                       </div>
                       {group.fonts.map(font => {
-                        const isSelected = config.fontFamily === font.name;
+                        const isSelected = fontFamily === font.name;
                         return (
                           <button
                             key={font.name}
@@ -426,7 +534,6 @@ export function TypographyPanel({ config, onChange, sidebarLight = false }: Prop
 
                   {localFontState === "loaded" && (
                     <>
-                      {/* Font count badge */}
                       <div
                         className="px-3 py-1.5 sticky top-0 flex items-center justify-between"
                         style={{
@@ -449,7 +556,7 @@ export function TypographyPanel({ config, onChange, sidebarLight = false }: Prop
                         </div>
                       ) : (
                         filteredLocalFonts.map(family => {
-                          const isSelected = config.fontFamily === family;
+                          const isSelected = fontFamily === family;
                           return (
                             <button
                               key={family}
@@ -477,143 +584,155 @@ export function TypographyPanel({ config, onChange, sidebarLight = false }: Prop
         </div>
       </div>
 
-      {/* Divider */}
-      <div className="h-px" style={{ backgroundColor: c.divider }} />
+      {/* Font size */}
+      <div className="flex flex-col gap-2">
+        <div className="flex items-center justify-between">
+          <span style={{ fontSize: 12, color: c.textMuted }}>Size</span>
+          <span style={{ fontSize: 11, color: c.textSubtle }}>{fontSize}px</span>
+        </div>
+        <div className="flex items-center gap-2">
+          <input
+            type="range"
+            min={8}
+            max={48}
+            value={fontSize}
+            onChange={(e) => onChange(setElementFontSize(selectedTextElement, parseInt(e.target.value)))}
+            className="flex-1"
+            style={{ accentColor: sidebarLight ? "#171717" : "#ffffff" }}
+          />
+          <input
+            type="number"
+            min={6}
+            max={72}
+            value={fontSize}
+            onChange={(e) => onChange(setElementFontSize(selectedTextElement, Math.max(6, parseInt(e.target.value) || 11)))}
+            className="w-14 px-2 py-1 rounded-md outline-none text-center"
+            style={smallInputStyle}
+          />
+        </div>
+      </div>
 
-      {/* Text Elements */}
-      <div className="flex flex-col gap-2.5">
-        <span style={{ fontSize: 12, color: c.textMuted }}>Text elements</span>
-        <div className="flex flex-col gap-1">
-          {TEXT_ELEMENTS.map(el => {
-            const isSelected = selectedElement === el.id;
-            const fontSize = getElementFontSize(config, el.id);
-            const fontWeight = getElementFontWeight(config, el.id);
-            const weightLabel = WEIGHT_OPTIONS.find(w => w.value === fontWeight)?.label || String(fontWeight);
+      {/* Font weight */}
+      <div className="flex flex-col gap-2" ref={weightDropdownRef}>
+        <span style={{ fontSize: 12, color: c.textMuted }}>Weight</span>
+        <div className="relative">
+          <button
+            onClick={() => setWeightDropdownOpen(!weightDropdownOpen)}
+            className="w-full flex items-center justify-between px-3 py-2 rounded-lg transition-all cursor-pointer sb-hover"
+            style={inputStyle}
+          >
+            <span>
+              {weightLabel}
+              <span style={{ color: c.textSubtle, marginLeft: 6 }}>{fontWeight}</span>
+            </span>
+            <ChevronDown size={14} style={{ color: c.textMuted }} />
+          </button>
 
-            return (
-              <div key={el.id}>
-                <button
-                  onClick={() => setSelectedElement(isSelected ? null : el.id)}
-                  className="w-full flex items-center justify-between px-3 py-2.5 rounded-lg transition-all cursor-pointer sb-hover"
-                  style={{
-                    backgroundColor: isSelected ? c.activeBg : "transparent",
-                    color: isSelected ? c.activeText : c.inputText,
-                  }}
-                >
-                  <div className="flex flex-col items-start gap-0.5">
-                    <span style={{ fontSize: 13 }}>{el.label}</span>
-                    <span style={{ fontSize: 10, color: c.textSubtle }}>
-                      {fontSize}px  ·  {weightLabel}
-                    </span>
-                  </div>
-                  <span
-                    className="px-2 py-1 rounded-md"
+          {weightDropdownOpen && (
+            <div
+              className="absolute left-0 right-0 mt-1 rounded-lg overflow-hidden z-50"
+              style={{
+                backgroundColor: sidebarLight ? "#ffffff" : "#2a2a2c",
+                border: `1px solid ${c.inputBorder}`,
+                boxShadow: sidebarLight
+                  ? "0 4px 16px rgba(0,0,0,0.10)"
+                  : "0 4px 16px rgba(0,0,0,0.35)",
+                maxHeight: 240,
+                overflowY: "auto",
+              }}
+            >
+              {WEIGHT_OPTIONS.map(w => {
+                const isActive = fontWeight === w.value;
+                return (
+                  <button
+                    key={w.value}
+                    onClick={() => {
+                      onChange(setElementFontWeight(selectedTextElement, w.value));
+                      setWeightDropdownOpen(false);
+                    }}
+                    className="w-full flex items-center justify-between px-3 py-2 transition-colors cursor-pointer sb-hover"
                     style={{
-                      fontSize: Math.min(fontSize, 16),
-                      fontWeight: fontWeight,
-                      fontFamily: `"${config.fontFamily}", system-ui, sans-serif`,
-                      color: c.textMuted,
-                      backgroundColor: c.accent,
+                      fontSize: 13,
+                      fontWeight: w.value,
+                      fontFamily: `"${fontFamily}", system-ui, sans-serif`,
+                      color: isActive ? c.activeText : c.inputText,
+                      backgroundColor: isActive ? c.activeBg : "transparent",
                     }}
                   >
-                    Aa
-                  </span>
-                </button>
+                    <span>{w.label}</span>
+                    <span style={{ color: c.textSubtle }}>{w.value}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
 
-                {/* Expanded controls */}
-                {isSelected && (
-                  <div
-                    className="mx-1 mb-1 p-3 rounded-lg flex flex-col gap-3"
-                    style={{ backgroundColor: c.accent, border: `1px solid ${c.divider}` }}
-                  >
-                    {/* Font Size */}
-                    <div>
-                      <span className="block mb-1.5" style={{ fontSize: 11, color: c.textMuted }}>
-                        Size · {fontSize}px
-                      </span>
-                      <div className="flex items-center gap-2">
-                        <input
-                          type="range"
-                          min={8}
-                          max={48}
-                          value={fontSize}
-                          onChange={(e) => onChange(setElementFontSize(el.id, parseInt(e.target.value)))}
-                          className="flex-1"
-                          style={{ accentColor: sidebarLight ? "#171717" : "#ffffff" }}
-                        />
-                        <input
-                          type="number"
-                          min={6}
-                          max={72}
-                          value={fontSize}
-                          onChange={(e) => onChange(setElementFontSize(el.id, Math.max(6, parseInt(e.target.value) || 11)))}
-                          className="w-14 px-2 py-1 rounded-md outline-none text-center"
-                          style={smallInputStyle}
-                        />
-                      </div>
-                    </div>
-
-                    {/* Font Weight */}
-                    <div ref={el.id === selectedElement ? weightDropdownRef : undefined}>
-                      <span className="block mb-1.5" style={{ fontSize: 11, color: c.textMuted }}>
-                        Weight
-                      </span>
-                      <div className="relative">
-                        <button
-                          onClick={() => setWeightDropdownOpen(!weightDropdownOpen)}
-                          className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg transition-all cursor-pointer sb-hover"
-                          style={smallInputStyle}
-                        >
-                          <span>
-                            {weightLabel}
-                            <span style={{ color: c.textSubtle, marginLeft: 6 }}>{fontWeight}</span>
-                          </span>
-                          <ChevronDown size={12} style={{ color: c.textMuted }} />
-                        </button>
-
-                        {weightDropdownOpen && (
-                          <div
-                            className="absolute left-0 right-0 mt-1 rounded-lg overflow-hidden z-50"
-                            style={{
-                              backgroundColor: sidebarLight ? "#ffffff" : "#2a2a2c",
-                              border: `1px solid ${c.inputBorder}`,
-                              boxShadow: sidebarLight
-                                ? "0 4px 16px rgba(0,0,0,0.10)"
-                                : "0 4px 16px rgba(0,0,0,0.35)",
-                              maxHeight: 200,
-                              overflowY: "auto",
-                            }}
-                          >
-                            {WEIGHT_OPTIONS.map(w => {
-                              const isActive = fontWeight === w.value;
-                              return (
-                                <button
-                                  key={w.value}
-                                  onClick={() => {
-                                    onChange(setElementFontWeight(el.id, w.value));
-                                    setWeightDropdownOpen(false);
-                                  }}
-                                  className="w-full flex items-center justify-between px-3 py-1.5 transition-colors cursor-pointer sb-hover"
-                                  style={{
-                                    fontSize: 12,
-                                    fontWeight: w.value,
-                                    fontFamily: `"${config.fontFamily}", system-ui, sans-serif`,
-                                    color: isActive ? c.activeText : c.inputText,
-                                    backgroundColor: isActive ? c.activeBg : "transparent",
-                                  }}
-                                >
-                                  <span>{w.label}</span>
-                                  <span style={{ color: c.textSubtle }}>{w.value}</span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
+      {/* Color */}
+      <div className="flex flex-col gap-2">
+        <div className="flex items-center justify-between">
+          <span style={{ fontSize: 12, color: c.textMuted }}>Color</span>
+          <span
+            className="px-1.5 py-0.5 rounded"
+            style={{
+              fontSize: 10,
+              fontFamily: "monospace",
+              color: c.textSubtle,
+              backgroundColor: c.accent,
+            }}
+          >
+            {color.toUpperCase()}
+          </span>
+        </div>
+        <div className="flex items-center gap-2">
+          <label
+            className="relative shrink-0 rounded-md cursor-pointer overflow-hidden"
+            style={{
+              width: 32,
+              height: 32,
+              backgroundColor: color,
+              border: `1px solid ${c.inputBorder}`,
+            }}
+          >
+            <input
+              type="color"
+              value={color}
+              onChange={(e) => onChange(setElementColor(selectedTextElement, e.target.value))}
+              className="absolute inset-0 opacity-0 cursor-pointer"
+            />
+          </label>
+          <input
+            type="text"
+            value={color}
+            onChange={(e) => {
+              const v = e.target.value;
+              if (/^#[0-9A-Fa-f]{0,8}$/.test(v) || v === "") {
+                onChange(setElementColor(selectedTextElement, v));
+              }
+            }}
+            className="flex-1 px-2.5 py-1.5 rounded-md outline-none"
+            style={{ ...smallInputStyle, fontFamily: "monospace" }}
+          />
+        </div>
+        <div className="grid grid-cols-5 gap-1.5 mt-1">
+          {PRESET_COLORS.map(preset => {
+            const isActive = preset.toLowerCase() === color.toLowerCase();
+            return (
+              <button
+                key={preset}
+                onClick={() => onChange(setElementColor(selectedTextElement, preset))}
+                className="rounded-md transition-transform cursor-pointer hover:scale-110"
+                style={{
+                  height: 22,
+                  backgroundColor: preset,
+                  border: isActive
+                    ? `2px solid ${sidebarLight ? "#171717" : "#ffffff"}`
+                    : `1px solid ${c.inputBorder}`,
+                  outline: isActive ? `2px solid ${c.inputBg}` : "none",
+                  outlineOffset: -3,
+                }}
+              />
             );
           })}
         </div>

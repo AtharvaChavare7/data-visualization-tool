@@ -1,4 +1,4 @@
-import { useRef, forwardRef, useImperativeHandle, useState, useCallback, useEffect } from "react";
+﻿import { useRef, forwardRef, useImperativeHandle, useState, useCallback, useEffect } from "react";
 import { createPortal } from "react-dom";
 import {
   BarChart,
@@ -28,11 +28,13 @@ import {
   ResponsiveContainer,
   LabelList,
 } from "recharts";
-import { ChartConfig, DEFAULT_COLORS } from "./chart-types";
+import { ChartConfig, DEFAULT_COLORS, TextElement } from "./chart-types";
 
 interface Props {
   config: ChartConfig;
   onConfigChange?: (partial: Partial<ChartConfig>) => void;
+  selectedTextElement?: TextElement | null;
+  onSelectText?: (el: TextElement | null) => void;
 }
 
 export interface ChartPreviewHandle {
@@ -71,6 +73,7 @@ function Draggable({
   children,
   containerRef,
   anchor = "center",
+  isSelected = false,
 }: {
   position: { x: number; y: number };
   onDragEnd: (pos: { x: number; y: number }) => void;
@@ -78,6 +81,7 @@ function Draggable({
   children: React.ReactNode;
   containerRef: React.RefObject<HTMLDivElement | null>;
   anchor?: "center" | "left";
+  isSelected?: boolean;
 }) {
   const elRef = useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = useState(false);
@@ -163,7 +167,11 @@ function Draggable({
         transform: anchor === "left" ? "translate(0, -50%)" : "translate(-50%, -50%)",
         cursor: dragging ? "grabbing" : "grab",
         zIndex: dragging ? 50 : 10,
-        outline: hovered || dragging ? "1.5px dashed #a3a3a3" : "1.5px dashed transparent",
+        outline: isSelected
+          ? "2px solid #3b82f6"
+          : hovered || dragging
+          ? "1.5px dashed #a3a3a3"
+          : "1.5px dashed transparent",
         outlineOffset: 4,
         borderRadius: 4,
         transition: dragging ? "none" : "outline-color 0.15s",
@@ -369,17 +377,14 @@ function ChartLegend({
   );
 }
 
-export const ChartPreview = forwardRef<ChartPreviewHandle, Props>(({ config, onConfigChange }, ref) => {
+export const ChartPreview = forwardRef<ChartPreviewHandle, Props>(({ config, onConfigChange, selectedTextElement = null, onSelectText }, ref) => {
   const containerRef = useRef<HTMLDivElement>(null);
 
-  // Color picker supports both chart colors (by index) and text colors (by config key)
-  type PickerTarget =
-    | { type: "chart"; colorIndex: number }
-    | { type: "text"; configKey: "titleColor" | "subtitleColor" | "legendColor" };
+  // Color picker for chart series colors only (text colors are edited in Typography panel)
   const [colorPicker, setColorPicker] = useState<{
     x: number;
     y: number;
-    target: PickerTarget;
+    colorIndex: number;
   } | null>(null);
 
   // Close color picker on outside click
@@ -397,15 +402,7 @@ export const ChartPreview = forwardRef<ChartPreviewHandle, Props>(({ config, onC
   // Open picker for chart element colors — uses viewport coords (clientX/Y)
   const openColorPicker = useCallback(
     (colorIndex: number, event: React.MouseEvent) => {
-      setColorPicker({ x: event.clientX, y: event.clientY, target: { type: "chart", colorIndex } });
-    },
-    []
-  );
-
-  // Open picker for text colors — uses viewport coords (clientX/Y)
-  const openTextColorPicker = useCallback(
-    (configKey: "titleColor" | "subtitleColor" | "legendColor", event: React.MouseEvent) => {
-      setColorPicker({ x: event.clientX, y: event.clientY, target: { type: "text", configKey } });
+      setColorPicker({ x: event.clientX, y: event.clientY, colorIndex });
     },
     []
   );
@@ -414,27 +411,26 @@ export const ChartPreview = forwardRef<ChartPreviewHandle, Props>(({ config, onC
     return config.colors[i] || DEFAULT_COLORS[i % DEFAULT_COLORS.length];
   }
 
-  const pickerCurrentColor = colorPicker
-    ? colorPicker.target.type === "chart"
-      ? color_fn(colorPicker.target.colorIndex)
-      : (config[colorPicker.target.configKey] as string)
-    : "#000";
+  const pickerCurrentColor = colorPicker ? color_fn(colorPicker.colorIndex) : "#000";
 
   const handleColorChange = useCallback(
     (newColor: string) => {
       if (!colorPicker || !onConfigChange) return;
-      if (colorPicker.target.type === "chart") {
-        const newColors = [...config.colors];
-        while (newColors.length <= colorPicker.target.colorIndex) {
-          newColors.push(DEFAULT_COLORS[newColors.length % DEFAULT_COLORS.length]);
-        }
-        newColors[colorPicker.target.colorIndex] = newColor;
-        onConfigChange({ colors: newColors });
-      } else {
-        onConfigChange({ [colorPicker.target.configKey]: newColor });
+      const newColors = [...config.colors];
+      while (newColors.length <= colorPicker.colorIndex) {
+        newColors.push(DEFAULT_COLORS[newColors.length % DEFAULT_COLORS.length]);
       }
+      newColors[colorPicker.colorIndex] = newColor;
+      onConfigChange({ colors: newColors });
     },
     [colorPicker, config.colors, onConfigChange]
+  );
+
+  const selectText = useCallback(
+    (el: TextElement) => {
+      onSelectText?.(el);
+    },
+    [onSelectText]
   );
 
   useImperativeHandle(ref, () => ({
@@ -476,7 +472,7 @@ export const ChartPreview = forwardRef<ChartPreviewHandle, Props>(({ config, onC
           titleEl.setAttribute("fill", config.titleColor || "#0a0a0a");
           titleEl.setAttribute("font-size", String(config.titleFontSize));
           titleEl.setAttribute("font-weight", String(config.titleFontWeight));
-          titleEl.setAttribute("font-family", `${config.fontFamily}, system-ui, sans-serif`);
+          titleEl.setAttribute("font-family", `${config.titleFontFamily || config.fontFamily}, system-ui, sans-serif`);
           titleEl.setAttribute("letter-spacing", "-0.01em");
           titleEl.textContent = config.title;
           titleGroup.appendChild(titleEl);
@@ -489,7 +485,7 @@ export const ChartPreview = forwardRef<ChartPreviewHandle, Props>(({ config, onC
           subEl.setAttribute("fill", config.subtitleColor || "#a3a3a3");
           subEl.setAttribute("font-size", String(config.subtitleFontSize));
           subEl.setAttribute("font-weight", String(config.subtitleFontWeight));
-          subEl.setAttribute("font-family", `${config.fontFamily}, system-ui, sans-serif`);
+          subEl.setAttribute("font-family", `${config.subtitleFontFamily || config.fontFamily}, system-ui, sans-serif`);
           subEl.setAttribute("y", config.title ? "18" : "0");
           subEl.textContent = config.subtitle;
           titleGroup.appendChild(subEl);
@@ -528,7 +524,7 @@ export const ChartPreview = forwardRef<ChartPreviewHandle, Props>(({ config, onC
           text.setAttribute("fill", config.legendColor || "#737373");
           text.setAttribute("font-size", String(config.legendFontSize));
           text.setAttribute("font-weight", String(config.legendFontWeight));
-          text.setAttribute("font-family", `${config.fontFamily}, system-ui, sans-serif`);
+          text.setAttribute("font-family", `${config.legendFontFamily || config.fontFamily}, system-ui, sans-serif`);
           text.textContent = key;
           legendGroup.appendChild(text);
 
@@ -557,8 +553,15 @@ export const ChartPreview = forwardRef<ChartPreviewHandle, Props>(({ config, onC
   const { data, seriesKeys, showLegend, showGrid, showTooltip, showLabels, animated, borderRadius, strokeWidth } =
     config;
 
-  const fontFamilyCSS = `"${config.fontFamily || "Inter"}", system-ui, sans-serif`;
-  const axisStyle = { fontSize: config.xAxisFontSize ?? 11, fontWeight: config.xAxisFontWeight ?? 400, fill: "#a3a3a3", fontFamily: fontFamilyCSS };
+  const fontCSS = (family: string | undefined) =>
+    `"${family || config.fontFamily || "Inter"}", system-ui, sans-serif`;
+  const xAxisFontFamilyCSS = fontCSS(config.xAxisFontFamily);
+  const yAxisFontFamilyCSS = fontCSS(config.yAxisFontFamily);
+  const xAxisColor = config.xAxisColor || "#a3a3a3";
+  const yAxisColor = config.yAxisColor || "#a3a3a3";
+  const xAxisSelected = selectedTextElement === "xAxis";
+  const yAxisSelected = selectedTextElement === "yAxis";
+  const SELECTION_BLUE = "#3b82f6";
 
   // Grid config
   const gridDasharray =
@@ -577,8 +580,10 @@ export const ChartPreview = forwardRef<ChartPreviewHandle, Props>(({ config, onC
       textAnchor="start"
       fontSize={config.yAxisFontSize ?? 11}
       fontWeight={config.yAxisFontWeight ?? 400}
-      fontFamily={fontFamilyCSS}
-      fill="#a3a3a3"
+      fontFamily={yAxisFontFamilyCSS}
+      fill={yAxisSelected ? SELECTION_BLUE : yAxisColor}
+      style={{ cursor: "pointer" }}
+      onMouseDown={(e) => { e.stopPropagation(); selectText("yAxis"); }}
     >
       {payload.value}
     </text>
@@ -594,8 +599,10 @@ export const ChartPreview = forwardRef<ChartPreviewHandle, Props>(({ config, onC
       textAnchor="middle"
       fontSize={config.xAxisFontSize ?? 11}
       fontWeight={config.xAxisFontWeight ?? 400}
-      fontFamily={fontFamilyCSS}
-      fill="#a3a3a3"
+      fontFamily={xAxisFontFamilyCSS}
+      fill={xAxisSelected ? SELECTION_BLUE : xAxisColor}
+      style={{ cursor: "pointer" }}
+      onMouseDown={(e) => { e.stopPropagation(); selectText("xAxis"); }}
     >
       {payload.value}
     </text>
@@ -647,7 +654,7 @@ export const ChartPreview = forwardRef<ChartPreviewHandle, Props>(({ config, onC
       case "bar":
         return (
           <BarChart data={data} barGap={config.barGap} barCategoryGap={`${config.barCategoryGap}%`} margin={chartMargin}>
-            <XAxis key="xaxis" dataKey="name" tick={axisStyle} axisLine={false} tickLine={false} {...xTickProps} />
+            <XAxis key="xaxis" dataKey="name" tick={xAxisTick} axisLine={false} tickLine={false} {...xTickProps} />
             <YAxis
               key="yaxis"
               tick={yAxisTick}
@@ -676,7 +683,7 @@ export const ChartPreview = forwardRef<ChartPreviewHandle, Props>(({ config, onC
       case "horizontalBar":
         return (
           <BarChart data={data} layout="vertical" barGap={config.barGap} barCategoryGap={`${config.barCategoryGap}%`} margin={chartMargin}>
-            <XAxis key="xaxis" type="number" tick={axisStyle} axisLine={false} tickLine={false} tickCount={config.yAxisTickCount} />
+            <XAxis key="xaxis" type="number" tick={xAxisTick} axisLine={false} tickLine={false} tickCount={config.yAxisTickCount} />
             <YAxis
               key="yaxis"
               dataKey="name"
@@ -707,7 +714,7 @@ export const ChartPreview = forwardRef<ChartPreviewHandle, Props>(({ config, onC
       case "stackedBar":
         return (
           <BarChart data={data} barCategoryGap={`${config.barCategoryGap}%`} margin={chartMargin}>
-            <XAxis key="xaxis" dataKey="name" tick={axisStyle} axisLine={false} tickLine={false} {...xTickProps} />
+            <XAxis key="xaxis" dataKey="name" tick={xAxisTick} axisLine={false} tickLine={false} {...xTickProps} />
             <YAxis key="yaxis" tick={yAxisTick} axisLine={false} tickLine={false} tickCount={config.yAxisTickCount} />
             {commonCartesian}
             {seriesKeys.map((key, i) => (
@@ -731,7 +738,7 @@ export const ChartPreview = forwardRef<ChartPreviewHandle, Props>(({ config, onC
       case "line":
         return (
           <LineChart data={data} margin={chartMargin}>
-            <XAxis key="xaxis" dataKey="name" tick={axisStyle} axisLine={false} tickLine={false} {...xTickProps} />
+            <XAxis key="xaxis" dataKey="name" tick={xAxisTick} axisLine={false} tickLine={false} {...xTickProps} />
             <YAxis key="yaxis" tick={yAxisTick} axisLine={false} tickLine={false} tickCount={config.yAxisTickCount} />
             {commonCartesian}
             {seriesKeys.map((key, i) => (
@@ -768,7 +775,7 @@ export const ChartPreview = forwardRef<ChartPreviewHandle, Props>(({ config, onC
                 </linearGradient>
               ))}
             </defs>
-            <XAxis key="xaxis" dataKey="name" tick={axisStyle} axisLine={false} tickLine={false} {...xTickProps} />
+            <XAxis key="xaxis" dataKey="name" tick={xAxisTick} axisLine={false} tickLine={false} {...xTickProps} />
             <YAxis key="yaxis" tick={yAxisTick} axisLine={false} tickLine={false} tickCount={config.yAxisTickCount} />
             {commonCartesian}
             {seriesKeys.map((key, i) => (
@@ -797,7 +804,7 @@ export const ChartPreview = forwardRef<ChartPreviewHandle, Props>(({ config, onC
       case "composedLine":
         return (
           <ComposedChart data={data} barGap={config.barGap} barCategoryGap={`${config.barCategoryGap}%`} margin={chartMargin}>
-            <XAxis key="xaxis" dataKey="name" tick={axisStyle} axisLine={false} tickLine={false} {...xTickProps} />
+            <XAxis key="xaxis" dataKey="name" tick={xAxisTick} axisLine={false} tickLine={false} {...xTickProps} />
             <YAxis key="yaxis" tick={yAxisTick} axisLine={false} tickLine={false} tickCount={config.yAxisTickCount} />
             {commonCartesian}
             {seriesKeys.map((key, i) =>
@@ -877,7 +884,7 @@ export const ChartPreview = forwardRef<ChartPreviewHandle, Props>(({ config, onC
               key="xaxis"
               dataKey={seriesKeys[0] || "value"}
               name={seriesKeys[0] || "value"}
-              tick={axisStyle}
+              tick={xAxisTick}
               axisLine={false}
               tickLine={false}
               {...xTickProps}
@@ -1016,15 +1023,15 @@ export const ChartPreview = forwardRef<ChartPreviewHandle, Props>(({ config, onC
             const clickY = e.clientY - rect.top;
             const midPoint = rect.height * 0.6;
             if (config.subtitle && clickY > midPoint) {
-              openTextColorPicker("subtitleColor", e);
+              selectText("subtitle");
             } else {
-              openTextColorPicker("titleColor", e);
+              selectText("title");
             }
           }}
           containerRef={containerRef}
           anchor="left"
         >
-          <div className="text-left pointer-events-none" style={{ fontFamily: fontFamilyCSS }}>
+          <div className="text-left pointer-events-none">
             {config.title && (
               <h2
                 className="whitespace-nowrap"
@@ -1033,6 +1040,13 @@ export const ChartPreview = forwardRef<ChartPreviewHandle, Props>(({ config, onC
                   fontWeight: config.titleFontWeight,
                   letterSpacing: "-0.01em",
                   color: config.titleColor || "#0a0a0a",
+                  fontFamily: fontCSS(config.titleFontFamily),
+                  outline:
+                    selectedTextElement === "title"
+                      ? "1.5px solid #3b82f6"
+                      : "1.5px solid transparent",
+                  outlineOffset: 2,
+                  borderRadius: 2,
                 }}
               >
                 {config.title}
@@ -1045,6 +1059,13 @@ export const ChartPreview = forwardRef<ChartPreviewHandle, Props>(({ config, onC
                   fontSize: config.subtitleFontSize,
                   fontWeight: config.subtitleFontWeight,
                   color: config.subtitleColor || "#a3a3a3",
+                  fontFamily: fontCSS(config.subtitleFontFamily),
+                  outline:
+                    selectedTextElement === "subtitle"
+                      ? "1.5px solid #3b82f6"
+                      : "1.5px solid transparent",
+                  outlineOffset: 2,
+                  borderRadius: 2,
                 }}
               >
                 {config.subtitle}
@@ -1059,8 +1080,9 @@ export const ChartPreview = forwardRef<ChartPreviewHandle, Props>(({ config, onC
         <Draggable
           position={config.legendPosition}
           onDragEnd={handleLegendDragEnd}
-          onClickNoDrag={(e) => openTextColorPicker("legendColor", e)}
+          onClickNoDrag={() => selectText("legend")}
           containerRef={containerRef}
+          isSelected={selectedTextElement === "legend"}
         >
           <div className="pointer-events-none">
             <ChartLegend
@@ -1069,7 +1091,7 @@ export const ChartPreview = forwardRef<ChartPreviewHandle, Props>(({ config, onC
               textColor={config.legendColor}
               fontSize={config.legendFontSize}
               fontWeight={config.legendFontWeight}
-              fontFamily={config.fontFamily}
+              fontFamily={config.legendFontFamily || config.fontFamily}
             />
           </div>
         </Draggable>
