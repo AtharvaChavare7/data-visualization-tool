@@ -29,6 +29,7 @@ import {
   Type,
 } from "lucide-react";
 import tallyLogo from "figma:asset/75cf81ff7e1e1dd9b2c59dd3f545711a395132d1.png";
+import { Analytics } from "@vercel/analytics/react";
 
 type SidebarTab = "type" | "data" | "style" | "typography";
 
@@ -516,6 +517,7 @@ export default function App() {
   return (
     <ThemeProvider>
       <AppInner />
+      <Analytics />
     </ThemeProvider>
   );
 }
